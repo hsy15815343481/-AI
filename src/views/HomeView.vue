@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Plus, Search } from '@element-plus/icons-vue'
 import { PRESET_GROUPS, PRESETS, getPreset } from '../lib/presets'
+import { WORKFLOW_TEMPLATES } from '../lib/workflowTemplates'
 import { TOOL_LABELS, PAGE_HERO, DEFAULT_RATIO, DEFAULT_RESOLUTION } from '../lib/constants'
 import { QUICK_TOOLS, getQuickTool } from '../lib/quickTools'
 import { useWorksStore } from '../stores/works'
@@ -22,6 +23,8 @@ const prompt = ref('')
 const submitting = ref(false)
 const activeGroup = ref('all')
 const keyword = ref('')
+// 模板市场模块：prompt=指令模板，workflow=工作流模板
+const tplTab = ref('prompt')
 
 // 创作卡当前状态
 const currentKey = ref('agent')
@@ -91,6 +94,23 @@ const filtered = computed(() =>
     return true
   })
 )
+
+// 工作流模板：按关键词筛选（分组胶囊仅作用于指令模板）
+const filteredWorkflows = computed(() =>
+  WORKFLOW_TEMPLATES.filter((t) => {
+    if (keyword.value) {
+      const k = keyword.value.toLowerCase()
+      return (
+        t.title.toLowerCase().includes(k) || t.description.toLowerCase().includes(k)
+      )
+    }
+    return true
+  })
+)
+
+function openWorkflowTemplate(tpl) {
+  router.push({ path: '/workflow', query: { template: tpl.id } })
+}
 
 const recent = computed(() => works.list.slice(0, 4))
 
@@ -281,35 +301,76 @@ async function onGenerate() {
       <el-input v-model="keyword" class="search" :prefix-icon="Search" placeholder="搜索模板..." />
     </div>
 
-    <div class="filter-caps">
-      <button class="cap" :class="{ on: activeGroup === 'all' }" @click="activeGroup = 'all'">全部</button>
+    <!-- 模块切换：指令模板 / 工作流模板 -->
+    <div class="tpl-tabs">
       <button
-        v-for="g in PRESET_GROUPS"
-        :key="g.key"
-        class="cap"
-        :class="{ on: activeGroup === g.key }"
-        @click="activeGroup = g.key"
+        class="tpl-tab"
+        :class="{ on: tplTab === 'prompt' }"
+        @click="tplTab = 'prompt'"
       >
-        {{ g.label }}
+        指令模板
+      </button>
+      <button
+        class="tpl-tab"
+        :class="{ on: tplTab === 'workflow' }"
+        @click="tplTab = 'workflow'"
+      >
+        工作流模板
       </button>
     </div>
 
-    <el-empty v-if="!filtered.length" description="没有匹配的模板" />
-    <div v-else class="tpl-grid">
-      <el-card v-for="p in filtered" :key="p.slug" class="tpl-card">
-        <div class="cover" :style="{ background: GROUP_COVER[p.group] }">
-          <span class="cover-icon">{{ p.icon }}</span>
-          <span class="badge" :class="p.badge ? 'badge-pending' : 'badge-new'">
-            {{ p.badge || '上新' }}
-          </span>
-        </div>
-        <div class="tpl-body">
-          <h3>{{ p.title }}</h3>
-          <p class="desc muted">{{ p.description }}</p>
-          <el-button size="small" type="primary" plain class="use" @click="reuse(p)">使用模板</el-button>
-        </div>
-      </el-card>
-    </div>
+    <!-- 指令模板 -->
+    <template v-if="tplTab === 'prompt'">
+      <div class="filter-caps">
+        <button class="cap" :class="{ on: activeGroup === 'all' }" @click="activeGroup = 'all'">全部</button>
+        <button
+          v-for="g in PRESET_GROUPS"
+          :key="g.key"
+          class="cap"
+          :class="{ on: activeGroup === g.key }"
+          @click="activeGroup = g.key"
+        >
+          {{ g.label }}
+        </button>
+      </div>
+
+      <el-empty v-if="!filtered.length" description="没有匹配的模板" />
+      <div v-else class="tpl-grid">
+        <el-card v-for="p in filtered" :key="p.slug" class="tpl-card">
+          <div class="cover" :style="{ background: GROUP_COVER[p.group] }">
+            <span class="cover-icon">{{ p.icon }}</span>
+            <span class="badge" :class="p.badge ? 'badge-pending' : 'badge-new'">
+              {{ p.badge || '上新' }}
+            </span>
+          </div>
+          <div class="tpl-body">
+            <h3>{{ p.title }}</h3>
+            <p class="desc muted">{{ p.description }}</p>
+            <el-button size="small" type="primary" plain class="use" @click="reuse(p)">使用模板</el-button>
+          </div>
+        </el-card>
+      </div>
+    </template>
+
+    <!-- 工作流模板：整套节点+连线编排，点击进入工作流画布 -->
+    <template v-else>
+      <el-empty v-if="!filteredWorkflows.length" description="没有匹配的工作流模板" />
+      <div v-else class="tpl-grid">
+        <el-card v-for="t in filteredWorkflows" :key="t.id" class="tpl-card">
+          <div class="cover" :style="{ background: GROUP_COVER[t.group] || GROUP_COVER.image }">
+            <span class="cover-icon">{{ t.icon }}</span>
+            <span class="badge badge-new">流程</span>
+          </div>
+          <div class="tpl-body">
+            <h3>{{ t.title }}</h3>
+            <p class="desc muted">{{ t.description }}</p>
+            <el-button size="small" type="primary" plain class="use" @click="openWorkflowTemplate(t)">
+              在工作流中打开
+            </el-button>
+          </div>
+        </el-card>
+      </div>
+    </template>
   </section>
 </template>
 
@@ -524,6 +585,28 @@ async function onGenerate() {
   gap: 8px;
   flex-wrap: wrap;
   margin-bottom: 16px;
+}
+
+.tpl-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.tpl-tab {
+  font-size: 13px;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 16px;
+  cursor: pointer;
+}
+
+.tpl-tab.on {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
 }
 
 .cap {
